@@ -14,8 +14,8 @@ from threesam.com with
 
 Beyond the page:
 
-- **Signup** — the email form posts to Listmonk's public API (`src/lib/subscribe.ts`,
-  contract pinned by `test/subscribe.test.mjs`). Per-brand list; never cross-mailed.
+- **Signup** — the homepage and episode forms post to `/subscribe`. Only the
+  server adds addresses to the private Pyre Divers list in Listmonk.
 - **/feed.xml** — RSS with iTunes/Google Play namespaces (`src/routes/feed.xml/+server.ts`),
   episodes from `content/episodes/*.json` (read in `src/lib/server/queries.ts`).
 - **/episodes/[slug]** — per-episode pages: audio player, listen links, and the
@@ -30,6 +30,19 @@ Beyond the page:
   from the repo when setting a channel up. The served art (`og.jpg`,
   `og-square.jpg`, `podcast-cover-3000.jpg`) lives in `static/` and is captured
   from the live splash; see the header comment in `src/routes/feed.xml`.
+
+## Signup analytics
+
+In Umami, follow **seat-started → seat-valid-submit → seat-joined**. Compare
+distinct visits, split by `from` (`home` or `episode`). A start is the first
+email edit per mounted form. A valid submit passes the same address checks as
+the server and starts a request. `seat-joined` means the endpoint accepted it.
+Count new list members separately because a subscriber can submit again.
+
+Check `seat-invalid` separately. It records the field (`email`) and reason
+(`required`, `format` or `length`). A visitor can correct the address and
+continue. `seat-failed` means the request failed. No event includes the address.
+Submitting an empty form can record a validation error without a start.
 
 ## Commands
 

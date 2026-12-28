@@ -1,13 +1,12 @@
-import { EMAIL, joinList } from '#lib/server/signup.ts';
-import { LISTMONK } from '#lib/subscribe.ts';
+import { LISTMONK, emailIssue } from '#lib/subscribe.ts';
 import { LISTMONK_SIGNUP_TOKEN } from '$app/env/private';
 import type { RequestHandler } from './$types';
+import { joinList } from '#lib/server/signup.ts';
 
 // both signup forms post here; the rest of the site is static
 export const prerender = false;
 
 const LIST_ID = 8; // pyre divers
-const MAX_EMAIL = 254;
 
 export const POST: RequestHandler = async ({ request, url, fetch }) => {
   // the forms post from this site. A script posting from anywhere else is
@@ -24,7 +23,7 @@ export const POST: RequestHandler = async ({ request, url, fetch }) => {
   const email =
     typeof sent.email === 'string' ? sent.email.trim().toLowerCase() : '';
 
-  if (email.length > MAX_EMAIL || !EMAIL.test(email)) {
+  if (emailIssue(email)) {
     return Response.json({ ok: false }, { status: 400 });
   }
   const ok = await joinList(

@@ -24,8 +24,6 @@ interface Found {
 
 const EXISTS = 409;
 
-export const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 export async function joinList(
   email: string,
   lm: Listmonk,

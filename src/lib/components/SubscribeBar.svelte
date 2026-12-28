@@ -6,11 +6,17 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { fade } from 'svelte/transition';
-  import { hasJoined, rememberJoined, subscribeFlow } from '#lib/subscribe.ts';
+  import {
+    hasJoined,
+    rememberJoined,
+    signupTracker,
+    subscribeFlow,
+  } from '#lib/subscribe.ts';
 
   // the episode page's ask, for readers who came for one episode and aren't
   // on the list. Client-side only: whether this browser already joined lives
   // in localStorage, and a prerendered bar would flash for readers who have.
+  const tracker = signupTracker('episode');
   let open = $state(false);
   let busy = $state(false);
   let email = $state('');
@@ -85,7 +91,7 @@
     // cleared first, so a retry that comes back with the same failure is
     // announced again
     message = '';
-    const res = await subscribeFlow(email, fetch);
+    const res = await subscribeFlow(email, fetch, tracker);
     message = res.message;
     if (res.state === 'joined') {
       rememberJoined();
@@ -95,11 +101,7 @@
     } else {
       busy = false;
     }
-    // the landing form's event names, so the monday digest counts both;
-    // `from` tells them apart
-    if (res.state === 'joined' || res.state === 'failed') {
-      window.umami?.track(`seat-${res.state}`, { from: 'episode' });
-    }
+    tracker.outcome(res.state);
   }
 </script>
 
@@ -138,6 +140,7 @@
               aria-describedby="subscribe-msg"
               required
               readonly={busy}
+              oninput={tracker.edit}
               bind:value={email}
               bind:this={input}
             />

@@ -5,7 +5,7 @@
 // screen one, its Canvas2D fallback, and the risers on screen two. Every body
 // is "dressed" once — pose baked into cos/sin pairs — then drawn by whichever
 // renderer owns it.
-import { rememberJoined, subscribeFlow } from './subscribe';
+import { rememberJoined, signupTracker, subscribeFlow } from './subscribe';
 
 /** Seeded PRNG. The same souls every load. */
 type Rand = () => number;
@@ -1824,6 +1824,15 @@ export function initPageFx(): void {
 
   const joinForm = document.getElementById('join-form');
   if (joinForm) {
+    const tracker = signupTracker('home');
+    joinForm.addEventListener('input', (event) => {
+      if (
+        event.target instanceof HTMLInputElement &&
+        event.target.name === 'email'
+      ) {
+        tracker.edit();
+      }
+    });
     joinForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const btn = joinForm.querySelector('button');
@@ -1838,23 +1847,14 @@ export function initPageFx(): void {
       }
       btn.setAttribute('aria-disabled', 'true');
       emailInput.readOnly = true;
-      const res = await subscribeFlow(emailInput.value, fetch);
+      const res = await subscribeFlow(emailInput.value, fetch, tracker);
       btn.textContent = res.message;
       btn.removeAttribute('aria-disabled');
       emailInput.readOnly = false;
       if (res.state === 'joined') {
         rememberJoined();
       }
-      // The site's only conversion. `joined` and `failed` get separate names
-      // because the monday digest ranks by event name, not by property — one
-      // `seat` event with a state property would report attempts and hide the
-      // split. `invalid` is a typo in the email field, not a signal.
-      //
-      // Fired last, after the button is already restored: umami is optional
-      // here, and nothing about the signup should depend on it resolving.
-      if (res.state === 'joined' || res.state === 'failed') {
-        window.umami?.track(`seat-${res.state}`);
-      }
+      tracker.outcome(res.state);
     });
   }
 
