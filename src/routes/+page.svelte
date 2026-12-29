@@ -265,7 +265,10 @@
     overflow: visible;
     max-width: 64rem;
     margin: 0 auto;
-    padding: 3.5rem 1.25rem 4rem;
+    padding: 3.5rem min(1.25rem, 6vw) 4rem;
+    container-type: inline-size;
+    overflow-wrap: anywhere;
+    grid-template-columns: minmax(0, 1fr);
     display: grid;
     align-content: center;
     gap: 1.5rem;
@@ -288,7 +291,7 @@
   .featured {
     display: grid;
     gap: 0.6rem;
-    padding: 1.4rem 1.5rem 1.6rem;
+    padding: 1.4rem min(1.5rem, 7vw) 1.6rem;
     border: 1.5px solid #e25822;
     border-radius: 60px 8px 50px 8px / 8px 50px 8px 60px;
     background: rgba(16, 18, 10, 0.95);
@@ -387,6 +390,21 @@
   .row-title {
     color: #f5b942;
     font-size: 1.1rem;
+  }
+  /* With enlarged text, put the title below the episode number and
+     duration before the two fixed columns can squeeze it out. */
+  @container (width < 16rem) {
+    .row {
+      grid-template-columns: 1fr auto;
+      row-gap: 0.25rem;
+    }
+    .row-title {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
+    .act {
+      padding-inline: 0.75rem;
+    }
   }
   /* a full screen on desktop; on a phone the list is the height, so there
      is no dead band between it and the fire */
