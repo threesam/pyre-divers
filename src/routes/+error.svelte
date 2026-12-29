@@ -13,9 +13,9 @@
 
 <Flame>
   <h1>
-    <span class="fire-ink"
-      >{lost ? 'lost in the smoke.' : 'something caught fire.'}</span
-    >
+    <span class="fire-ink">
+      {lost ? 'lost in the smoke.' : 'something caught fire.'}
+    </span>
   </h1>
   <p>
     {lost

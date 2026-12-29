@@ -127,36 +127,38 @@
      torso so a lean doesn't swing them. page-fx drives everything as
      per-joint rotation keyframes on one clock. -->
   <div id="veil" aria-hidden="true">
-    <span class="veil-diver"
-      ><svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg"
-        ><g
+    <span class="veil-diver">
+      <svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
+        <g
           stroke="#1a1a14"
           stroke-width="2.6"
           stroke-linecap="round"
           fill="none"
-          ><g class="torso"
-            ><circle cx="16" cy="7" r="3.4" /><path d="M16 10.5 L16 20" /><g
+        >
+          <g class="torso">
+            <circle cx="16" cy="7" r="3.4" /><path d="M16 10.5 L16 20" /><g
               class="arm arm-l"
-              ><path d="M16 13 L12.5 15" /><g class="fore fore-l"
-                ><path d="M12.5 15 L9 17" /></g
-              ></g
-            ><g class="arm arm-r"
-              ><path d="M16 13 L19.5 15" /><g class="fore fore-r"
-                ><path d="M19.5 15 L23 17" /></g
-              ></g
-            ></g
-          ><g class="thigh thigh-l"
-            ><path d="M16 20 L13.5 23.5" /><g class="shin shin-l"
-              ><path d="M13.5 23.5 L11 27" /></g
-            ></g
-          ><g class="thigh thigh-r"
-            ><path d="M16 20 L18.5 23.5" /><g class="shin shin-r"
-              ><path d="M18.5 23.5 L21 27" /></g
-            ></g
-          ></g
-        ></svg
-      ></span
-    >
+            >
+              <path d="M16 13 L12.5 15" /><g class="fore fore-l">
+                <path d="M12.5 15 L9 17" />
+              </g>
+            </g><g class="arm arm-r">
+              <path d="M16 13 L19.5 15" /><g class="fore fore-r">
+                <path d="M19.5 15 L23 17" />
+              </g>
+            </g>
+          </g><g class="thigh thigh-l">
+            <path d="M16 20 L13.5 23.5" /><g class="shin shin-l">
+              <path d="M13.5 23.5 L11 27" />
+            </g>
+          </g><g class="thigh thigh-r">
+            <path d="M16 20 L18.5 23.5" /><g class="shin shin-r">
+              <path d="M18.5 23.5 L21 27" />
+            </g>
+          </g>
+        </g>
+      </svg>
+    </span>
   </div>
   <!-- screen two: every dive. The newest is the big call-out, the rest a
        compact list under it, newest first. -->
@@ -175,8 +177,10 @@
           <a
             href={latestHref}
             data-umami-event="latest-dive"
-            data-umami-event-to="episode">{data.latest.title}.</a
+            data-umami-event-to="episode"
           >
+            {data.latest.title}.
+          </a>
         </h3>
         <p class="featured-desc">{data.latest.description}</p>
         <div class="actions">
@@ -184,14 +188,18 @@
             class="act listen"
             href="{latestHref}#listen"
             data-umami-event="latest-dive"
-            data-umami-event-to="listen">listen &rarr;</a
+            data-umami-event-to="listen"
           >
+            listen &rarr;
+          </a>
           <a
             class="act"
             href="{latestHref}#transcript"
             data-umami-event="latest-dive"
-            data-umami-event-to="read">read &rarr;</a
+            data-umami-event-to="read"
           >
+            read &rarr;
+          </a>
         </div>
       </article>
       <!-- eslint-enable svelte/no-navigation-without-resolve -->

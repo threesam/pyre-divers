@@ -113,18 +113,17 @@
     {onfocusin}
     transition:fade={{ duration: 250 }}
   >
-    <div class="bar" class:lit>
+    <div class={['bar', { lit }]}>
       {#if !expanded}
         <div class="peek">
           <!-- replaced by the form on a tap, focus going to its field; the
                field's own label is the same words -->
-          <button class="open" type="button" onclick={expand}
-            >get the next dive by email. <span aria-hidden="true">&rarr;</span
-            ></button
-          >
-          <button class="x" type="button" aria-label="close" onclick={close}
-            >×</button
-          >
+          <button class="open" type="button" onclick={expand}>
+            get the next dive by email. <span aria-hidden="true">&rarr;</span>
+          </button>
+          <button class="x" type="button" aria-label="close" onclick={close}>
+            ×
+          </button>
         </div>
       {:else}
         <form novalidate onsubmit={join}>
@@ -146,9 +145,9 @@
             />
           </div>
           <button class="join" type="submit" aria-disabled={busy}>send</button>
-          <button class="x" type="button" aria-label="close" onclick={close}
-            >×</button
-          >
+          <button class="x" type="button" aria-label="close" onclick={close}>
+            ×
+          </button>
         </form>
         <!-- in the page from the moment the form opens, before any send: a
            live region has to exist before its message does, or it isn't

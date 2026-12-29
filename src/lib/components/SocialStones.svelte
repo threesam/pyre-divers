@@ -148,7 +148,7 @@
         aria-label="pyre divers on {s.name}"
         data-umami-event={EVENT[s.icon]}
         data-umami-event-from="home"
-        class:lit={lit === s.rock}
+        class={{ lit: lit === s.rock }}
         style="--x:{FLAME_X};--dx:{s.dx};--y:{s.y};--rx:{s.rx};--ry:{s.ry};--z:{s.z};--size:{s.size};--ink:{s.ink}"
         onpointerenter={(e) => light(s.rock, e.currentTarget)}
         onpointerleave={douse}

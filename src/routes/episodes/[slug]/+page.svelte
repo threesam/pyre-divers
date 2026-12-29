@@ -320,8 +320,7 @@
     <!-- preload none: the file is ~40MB, and most visitors come to read -->
     <audio
       id="listen"
-      class="listen"
-      class:docked={started || cueAt >= 0}
+      class={['listen', { docked: started || cueAt >= 0 }]}
       src={episode.audioUrl}
       controls
       preload="none"
@@ -342,20 +341,26 @@
           class="watch"
           href={episode.youtubeUrl}
           data-umami-event="watch-youtube"
-          data-umami-event-from="episode">watch on YouTube</a
-        >{/if}
+          data-umami-event-from="episode"
+        >
+          watch on YouTube
+        </a>{/if}
       {#if episode.spotifyUrl}<a
           class="watch"
           href={episode.spotifyUrl}
           data-umami-event="listen-spotify"
-          data-umami-event-from="episode">Spotify</a
-        >{/if}
+          data-umami-event-from="episode"
+        >
+          Spotify
+        </a>{/if}
       {#if episode.applePodcastsUrl}<a
           class="watch"
           href={episode.applePodcastsUrl}
           data-umami-event="listen-apple"
-          data-umami-event-from="episode">Apple Podcasts</a
-        >{/if}
+          data-umami-event-from="episode"
+        >
+          Apple Podcasts
+        </a>{/if}
     </p>
     <!-- eslint-enable svelte/no-navigation-without-resolve -->
   {/if}
@@ -373,13 +378,17 @@
     >
       <h2>transcript.</h2>
       {#each segments as segment, i (segment.id)}
-        <p class="segment" class:now={i === current} data-start={segment.start}>
+        <p
+          class={['segment', { now: i === current }]}
+          data-start={segment.start}
+        >
           <button
             type="button"
             class="t"
             aria-label="play from {formatTimestamp(segment.start)}"
-            >{formatTimestamp(segment.start)}</button
           >
+            {formatTimestamp(segment.start)}
+          </button>
           {#if segment.speaker}<span class="who">{segment.speaker}:</span>{/if}
           {segment.text}
         </p>
