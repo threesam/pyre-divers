@@ -5,42 +5,28 @@
 // screen one, its Canvas2D fallback, and the risers on screen two. Every body
 // is "dressed" once — pose baked into cos/sin pairs — then drawn by whichever
 // renderer owns it.
+import {
+  HEAD_PX,
+  H_MIN,
+  LANES,
+  OMEGA,
+  PHI_T,
+  type Pose,
+  type SpiralBody,
+  TAU,
+  dress,
+  fieldSize,
+  mulberry32,
+} from './crowd';
+import {
+  type SeaControls,
+  type SeaMessage,
+  type SeaView,
+  contextOptions,
+  startSea,
+} from './sea';
 import { rememberJoined, signupTracker, subscribeFlow } from './subscribe';
 
-/** Seeded PRNG. The same souls every load. */
-type Rand = () => number;
-
-/**
- * A dressed body: limb directions baked to cos/sin so neither the shader nor
- * the 2D path has to run trigonometry per frame. `off`/`r0` are set only for
- * bodies seeded onto a spiral lane.
- */
-interface Pose {
-  drift: number;
-  size: number;
-  off?: number;
-  r0?: number;
-  hJit: number;
-  cR: number;
-  sR: number;
-  cJ: number;
-  sJ: number;
-  arm: number;
-  leg: number;
-  aLx: number;
-  aLy: number;
-  aRx: number;
-  aRy: number;
-  lLx: number;
-  lLy: number;
-  lRx: number;
-  lRy: number;
-}
-
-/** Seeded onto a log-spiral lane — the swarm and the 2D fallback's rails. */
-type SpiralBody = Pose & { lane: number; phi: number };
-/** A swarm particle: spiral-seeded, plus its place in the speed distribution. */
-type FieldBody = SpiralBody & { frac: number };
 /** The loose heap at the spiral's mouth (2D fallback only). */
 type PileBody = Pose & { a: number; r: number };
 
@@ -260,17 +246,13 @@ export function mountFire(
     c.style.display = 'none';
     return noop;
   };
-  // headless audits (lighthouse) run swiftshader: see initPageFx
-  const headlessAudit = /HeadlessChrome/.test(navigator.userAgent);
   const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const g = headlessAudit
-    ? null
-    : c.getContext('webgl2', {
-        alpha: true,
-        antialias: false,
-        premultipliedAlpha: true,
-      });
+  const g = c.getContext('webgl2', {
+    alpha: true,
+    antialias: false,
+    premultipliedAlpha: true,
+  });
   if (!host || !g) {
     return off();
   }
@@ -432,149 +414,6 @@ export function mountFire(
 }
 
 export function initPageFx(): void {
-  // headless audits (lighthouse) run swiftshader: every gl context they
-  // create is a long task. they get the chunked static frame, gl-free.
-  const headlessAudit = /HeadlessChrome/.test(navigator.userAgent);
-  // ── seeded rng: the same souls every load
-  function mulberry32(seed: number): Rand {
-    let a = seed | 0;
-    return () => {
-      a = (a + 0x6d2b79f5) | 0;
-      let t = Math.imul(a ^ (a >>> 15), 1 | a);
-      t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
-  const TAU = Math.PI * 2,
-    PI = Math.PI;
-  const INK = [0x21 / 255, 0x26 / 255, 0x14 / 255]; // olive-black
-
-  // geometry — matched to the cover artwork
-  const LANES = 3;
-  const R_START = 0.72; // spiral starts past every corner
-  const K = 0.02124; // log-spiral pitch
-  // size floor: inner bodies stay big enough to overlap into solid ink
-  const H_MIN = 0.013;
-  const GAP = 1 - Math.exp((-TAU * K) / LANES); // ring gap as a fraction of r
-  const PHI_T = Math.log(R_START / 0.004) / K; // fallback: full span rim → drain
-  const OMEGA = TAU / 64; // fallback rotation: one rev per 64 s
-  const TILT = PI + Math.atan(K); // rail heading: tangent + pitch
-  const HEAD_PX = 9; // bodies at least this tall get a head
-  // how far the vortex eases back at a perfectly square frame — see measure()
-  const SQUARE_EASE = 0.272;
-
-  // ── pose library. Constrained by construction so the crowd never reads
-  // as anatomically wrong, and with headroom for the ±swim (see uSwim):
-  //   arms  — always down-and-out, never past ~81° from the torso (feet-ward,
-  //           = PI/2), so the ±7.5° arm swim stays ≤ 90°. Each side splays
-  //           independently for variety, never up over the shoulders.
-  //   legs  — down, splayed, always ≥ 30° apart at rest, so the ±8° (counter-
-  //           phase) leg swim keeps them ≥ 20° from each other.
-  function makePose(rand: Rand) {
-    const DOWN = PI * 0.5;
-    const armCap = 1.42; // ~81° — the hard cap before swim
-    const aL = DOWN + (0.1 + rand() * (armCap - 0.1)); // down-left
-    const aR = DOWN - (0.1 + rand() * (armCap - 0.1)); // down-right
-    const half = 0.26 + rand() * 0.36; // half-separation, 15°–36° (≥30° apart)
-    const lL = DOWN + half;
-    const lR = DOWN - half;
-    const tuck = rand() < 0.12 ? 0.62 : 1; // occasional pulled-in limbs
-    return {
-      aL,
-      aR,
-      lL,
-      lR,
-      arm: tuck * (0.86 + rand() * 0.26),
-      leg: tuck * (0.86 + rand() * 0.26),
-    };
-  }
-
-  // Dresses a seed in place and hands it back widened. The draw order below is
-  // load-bearing: the seeded rng makes the same crowd every visit, so moving a
-  // rand() call rebuilds the artwork.
-  function dress<T extends object>(seed: T, rand: Rand): T & Pose {
-    // Only lane-seeded bodies carry spiral coordinates — the phyllotaxis disc,
-    // the pile and the risers all pass different shapes through here.
-    const { lane, phi } = seed as { lane?: number; phi?: number };
-    const drift = (rand() + rand() - 1) * 0.8 * GAP;
-    const size = 0.86 + rand() * 0.26;
-    const spiral =
-      lane === undefined
-        ? null
-        : {
-            off: lane * (TAU / LANES) + (rand() - 0.5) * 0.03,
-            r0: R_START * Math.exp(-K * (phi ?? 0)),
-          };
-    // heading jitter off the spiral base line (velocity ≈ the spiral tangent).
-    // capped at ±69° (1.204 rad) so no body ever points wildly across the flow.
-    const hJit = Math.max(
-      -1.204,
-      Math.min(
-        1.204,
-        (rand() - 0.5) * 0.55 + (rand() < 0.07 ? (rand() - 0.5) * 2.4 : 0),
-      ),
-    );
-    const p = makePose(rand);
-    return Object.assign(seed, {
-      drift,
-      size,
-      ...(spiral ?? {}),
-      hJit,
-      cR: Math.cos(TILT + hJit),
-      sR: Math.sin(TILT + hJit),
-      cJ: Math.cos(hJit),
-      sJ: Math.sin(hJit), // jitter alone, for velocity-oriented bodies
-      arm: 0.36 * p.arm,
-      leg: 0.36 * p.leg,
-      aLx: Math.cos(p.aL),
-      aLy: Math.sin(p.aL),
-      aRx: Math.cos(p.aR),
-      aRy: Math.sin(p.aR),
-      lLx: Math.cos(p.lL),
-      lLy: Math.sin(p.lL),
-      lRx: Math.cos(p.lR),
-      lRy: Math.sin(p.lR),
-    });
-  }
-
-  // ── flow model (shared by sim + fallback tuning): constant deceleration —
-  // v² = V_E² + C2·(r − R_E), so every body sheds speed at one steady rate and
-  // arrives at the disc edge moving at the disc's spin speed.
-  const W_CORE = TAU / 24; // the disc's spin
-  const V_RIM_W = (TAU / 70) * R_START; // angular pace anchor at the rim
-  let R_CORE = 0.05,
-    R_E = 0.046,
-    V_E = 0.012,
-    C2 = 0.02;
-  function tune(fontDevPx: number, S: number) {
-    R_CORE = (0.72 * fontDevPx) / S; // wide enough that the density ramp reads
-    R_E = 0.92 * R_CORE;
-    V_E = W_CORE * R_E;
-    C2 = (V_RIM_W * V_RIM_W - V_E * V_E) / (R_START - R_E);
-  }
-  const speedN = (rn: number) =>
-    Math.sqrt(Math.max(V_E * V_E + C2 * (rn - R_E), 0.25 * V_E * V_E));
-
-  // field styles (physics-driven bodies)
-  // built lazily by startGL — the software-gl path never touches it
-  const field: FieldBody[] = [];
-  function buildField() {
-    if (field.length) {
-      return;
-    }
-    const rand = mulberry32(777);
-    const N = 6000; // dense enough that the carved letterforms stay crisp
-    for (let i = 0; i < N; i++) {
-      const dressed = dress({ lane: i % LANES, phi: 0 }, rand);
-      const frac = (i + 0.25 + rand() * 0.5) / N;
-      field.push({ ...dressed, frac });
-    }
-  }
-
-  // phyllotaxis (sunflower) core: golden-angle packing fills the disc evenly —
-  // crisp edge, readable bodies to dead center. Regenerated per resize, count
-  // tied to area so the packing density holds.
-
   function addBody(
     p: Path2D,
     px: number,
@@ -636,7 +475,8 @@ export function initPageFx(): void {
     CY = 0;
   const CUTS = [18, 30, 48, 72];
 
-  const canvas = must<HTMLCanvasElement>('#sea');
+  let canvas = must<HTMLCanvasElement>('#sea');
+  let sea: SeaControls | undefined;
   const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
   let seaVisible = true;
   const splashEl = document.getElementById('splash');
@@ -644,6 +484,7 @@ export function initPageFx(): void {
     new IntersectionObserver(
       (es) => {
         seaVisible = es.some((en) => en.isIntersecting);
+        sea?.visible(seaVisible);
       },
       { threshold: 0.02 },
     ).observe(splashEl);
@@ -653,15 +494,13 @@ export function initPageFx(): void {
     H = 0,
     S = 0; // device px
   let cw = 0,
-    ch = 0,
-    Scss = 0; // css px (sim space)
+    ch = 0; // css px (sim space)
 
   // ── dive arrival (threesam.com hand-off, ?dive → html.diving pre-paint).
   // Timeline: hold marigold → tagline words fade → the little diver hops and
   // dives into the current → veil lifts on the converging swarm → wordmark.
   const diving = document.documentElement.classList.contains('diving');
   const doDive = diving && !still;
-  let releaseAt = 0; // when the crowd follows the diver in — field appears + gather kicks
   function runDiveIntro(full: boolean) {
     if (!diving) {
       return;
@@ -697,7 +536,7 @@ export function initPageFx(): void {
     // and the marigold dissolve starts, and he fades through the reveal.
     const goDive = () => {
       de.classList.add('dive-go');
-      releaseAt = performance.now();
+      sea?.release();
     };
     if (full) {
       t(100, () => {
@@ -941,23 +780,7 @@ export function initPageFx(): void {
     ch = document.documentElement.clientHeight;
     W = Math.round(cw * dpr);
     H = Math.round(ch * dpr);
-    // Diagonal-based so the spiral reaches the corners at any aspect (it starts
-    // at R_START, and 0.72 * 0.7 ~= half a diagonal). Eased back down as the
-    // frame approaches 1:1, because the diagonal outruns the frame there —
-    // 1.41x the side at square against only 1.15x the width at 16:9 — which
-    // scaled the whole vortex up and let the drain's knot spread a dark haze
-    // across the middle instead of holding a tight eye.
-    // Driven by aspect, NOT by a cap against the long edge: any long-edge
-    // coefficient tight enough to help at square (<0.803) also engages at 16:9
-    // and shrinks the vortex on the view everyone actually sees.
-    // The ramp starts at 0.62, below every real landscape aspect and every
-    // phone portrait, so those are untouched to the pixel. What it gives up
-    // near square is literal corner coverage, which the edge veil is already
-    // ~92% opaque over — see #splash::after.
-    const aspect = Math.min(W, H) / Math.max(W, H); // 1 at square
-    const towardSquare = Math.max(0, (aspect - 0.62) / 0.38);
-    S = Math.round(0.7 * Math.hypot(W, H) * (1 - towardSquare * SQUARE_EASE));
-    Scss = S / dpr;
+    S = fieldSize(W, H);
     canvas.width = W;
     canvas.height = H;
     // pin the element to the measured px — iOS in-app browsers stretch 100vh past
@@ -967,608 +790,10 @@ export function initPageFx(): void {
   }
 
   // ════════════════════════════════════════════════════════════════════════
-  // WebGL2: the field is a real particle sim (transform feedback, garden-style).
-  // The vortex is a steering force; "pyre" is a collision obstacle — bodies
-  // deflect off the letterforms, so the word stays carved out of the crowd.
-  // Per frame the CPU issues one update pass + two instanced draws.
-  // ════════════════════════════════════════════════════════════════════════
-  function startGL(gl: WebGL2RenderingContext) {
-    measure();
-    buildField();
-    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-    const renderer = dbg
-      ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL))
-      : '';
-    const soft = /swiftshader|llvmpipe|software|basic render/i.test(renderer);
-    const N_F = field.length;
-    const glDive = doDive && !soft; // scatter + gather need the live loop
-    let gather = 0;
-    let gatherArmed = glDive; // fires when releaseAt lands — the crowd follows him in
-
-    const SIM_VS = `#version 300 es
-    precision highp float;
-    in vec2 a_position;
-    in vec2 a_velocity;
-    uniform vec2 u_res;        // css px
-    uniform float u_dt;        // 60fps-frame units
-    uniform vec2 u_center;
-    uniform float u_Scss;
-    uniform float u_VE;
-    uniform float u_C2;
-    uniform float u_RE;
-    uniform float u_time;
-    uniform float u_gather;
-    out vec2 v_position;
-    out vec2 v_velocity;
-    const float K = ${K};
-
-    float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-
-    void main() {
-      vec2 pos = a_position;
-      vec2 vel = a_velocity;
-
-      // steer toward the decelerating current (px per frame)
-      vec2 rel = pos - u_center;
-      float r = max(length(rel), 1e-3);
-      float rn = r / u_Scss;
-      vec2 radial = rel / r;
-      vec2 tang = vec2(-radial.y, radial.x);
-      // RANKINE VORTEX: a real whirlpool is a free vortex outside a core that
-      // rotates as a solid body. Outside u_RE the deceleration law holds;
-      // inside, omega goes constant so the crowd orbits as one mass instead of
-      // whipping to infinite angular speed at the pinhole. The blend factor mixes the
-      // two across a band, and the same factor tapers the spiral pitch to
-      // zero — which is what stops everything draining into the middle and
-      // lets the field settle at a steady density instead.
-      float core = smoothstep(u_RE, u_RE * 2.4, rn);   // 0 in the core, 1 outside
-      float vFree = sqrt(max(u_VE * u_VE + u_C2 * (rn - u_RE), 0.25 * u_VE * u_VE));
-      float vSolid = (u_VE / max(u_RE, 1e-4)) * rn;    // omega * r
-      float vmag = mix(vSolid, vFree, core);
-      float vpf = vmag * u_Scss / 60.0;             // local current, px per frame
-      // dive arrival: u_gather steepens the current's inward pitch and
-      // over-drives it — the field vacuum-sucks toward the drain, then
-      // relaxes into the steady vortex as gather decays to zero
-      vec2 vdes = normalize(tang - radial * (K * core + u_gather)) * vpf * (1.0 + u_gather * 3.0);
-      vel += (vdes - vel) * min(0.16 * u_dt, 1.0); // firm steering — the flow closes behind the letters
-      // smooth per-body wander (not white noise — that made bodies twirl on their
-      // axis): a gentle force whose direction eases to a new random heading every
-      // ~1.5s, proportional to the local current. Wakes refill, headings stay calm.
-      float id = float(gl_VertexID);
-      float tt = u_time * 0.66;
-      float ft = floor(tt), s = smoothstep(0.0, 1.0, fract(tt));
-      vec2 n0 = vec2(hash(vec2(id, ft)),       hash(vec2(id + 7.0, ft)))       - 0.5;
-      vec2 n1 = vec2(hash(vec2(id, ft + 1.0)), hash(vec2(id + 7.0, ft + 1.0))) - 0.5;
-      vel += mix(n0, n1, s) * vpf * min(0.16 * u_dt, 1.0);
-
-      pos += vel * u_dt;
-      vel *= pow(0.97, u_dt); // bleed cursor impulse; steering re-energizes
-
-      // only the rim escape remains — nothing is swallowed now, the core holds
-      float rn2 = length(pos - u_center) / u_Scss;
-      if (rn2 > 0.745) {
-        float a = hash(pos + vel) * 6.2831853;
-        vec2 dir = vec2(cos(a), sin(a));
-        pos = u_center + dir * ${R_START} * u_Scss;
-        vec2 t2 = vec2(-dir.y, dir.x);
-        vel = normalize(t2 - dir * K) * sqrt(u_VE * u_VE + u_C2 * (${R_START} - u_RE)) * u_Scss / 60.0;
-      }
-
-      v_position = pos;
-      v_velocity = vel;
-      gl_Position = vec4(0.0);
-    }`;
-
-    const SIM_FS = `#version 300 es
-    precision mediump float;
-    out vec4 o;
-    void main() { o = vec4(0.0); }`;
-
-    const VS = `#version 300 es
-    precision highp float;
-    uniform vec2 uRes;      // device px
-    uniform float uS;       // device px
-    uniform float uDpr;
-    uniform float uSpin;
-    uniform float uFieldA;
-    uniform float uRCORE;
-    uniform float uRE;
-    uniform float uSwimT;   // seconds — drives the gentle limb swim
-    uniform float uSwim;    // 0 (reduced motion) or 1 — swim amplitude gate
-    layout(location=0) in vec3 aTpl;  // segId, end(0|1), side(-1|1)
-    layout(location=1) in vec4 aA;    // core: ang0, radFrac, 0, size · field: 0,0,0,size
-    layout(location=2) in vec4 aB;    // core: rotC, rotS · field: cos(jit), sin(jit) · zw: armLen, legLen
-    layout(location=3) in vec4 aC;    // armL dir, armR dir
-    layout(location=4) in vec4 aD;    // legL dir, legR dir
-    layout(location=5) in vec2 aPos;  // field only: css px (instanced, from the sim)
-    layout(location=6) in vec2 aVel;  // field only
-    out vec2 vLocal;
-    out float vHalfLen;
-    out float vHalfW;
-    out float vHead;
-    out float vFade;
-
-    const float K = ${K};
-    const float H_MIN = ${H_MIN};
-
-    vec2 rot2(vec2 v, float a) {
-      float c = cos(a), s = sin(a);
-      return vec2(v.x * c - v.y * s, v.x * s + v.y * c);
-    }
-
-    void main() {
-      // gentle swim: oscillate each limb a few degrees about its baked
-      // pose. Phase from a stable per-instance attribute (aC) so the crowd
-      // shimmers out of sync; amplitude gated by uSwim (0 = reduced motion).
-      float swPhase = fract(sin(dot(aC.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.2831853;
-      float armSwim = 0.13 * sin(uSwimT * 1.6 + swPhase) * uSwim;       // ~7.5deg
-      float legSwim = 0.07 * sin(uSwimT * 1.9 + swPhase + 1.7) * uSwim; // gentler flutter
-      vec2 center;
-      float h, cR, sR;
-      vFade = 1.0;
-      vec2 pC = aPos * uDpr;
-      vec2 rel = pC - uRes * 0.5;
-      float rn = max(length(rel), 1e-3) / uS;
-      center = pC;
-      h = max(0.052 * rn, H_MIN) * aA.w * uS;
-      // head-first along the velocity, plus the personal jitter
-      vec2 vdir = normalize(aVel + vec2(1e-5, 0.0));
-      float c0 = -vdir.y, s0 = vdir.x;
-      cR = c0 * aB.x - s0 * aB.y;
-      sR = s0 * aB.x + c0 * aB.y;
-      // The crowd stays fully opaque and goes solid at the drain. The tonal
-      // ramp comes from DENSITY and SIZE alone, which is the only way the
-      // middle ever actually fills.
-      vFade = 1.0;
-      vFade *= uFieldA;                    // dive arrival: hidden until the diver lands
-      // No radial falloff here on purpose. Fading each body individually makes
-      // every figure see-through, so overlapping limbs show through one
-      // another and the crowd reads as stacked glass. The edges are veiled by
-      // #splash::after instead — one translucent layer over the finished
-      // crowd, which dims the field as a whole while each body stays solid.      }
-
-      float w = max(uS * 0.0008, 0.09 * h);
-      float halfW = w * 0.5 + 1.0;
-      vHalfW = w * 0.5;
-
-      int seg = int(aTpl.x + 0.5);
-      vHead = seg == 5 ? 1.0 : 0.0;
-
-      vec2 p0, p1;
-      if      (seg == 0) { p0 = vec2(0.0, -0.21); p1 = vec2(0.0, 0.21); }
-      else if (seg == 1) { p0 = vec2(0.0, -0.105); p1 = p0 + rot2(aC.xy,  armSwim) * aB.z; }
-      else if (seg == 2) { p0 = vec2(0.0, -0.105); p1 = p0 + rot2(aC.zw, -armSwim) * aB.z; }
-      else if (seg == 3) { p0 = vec2(0.0, 0.21);  p1 = p0 + rot2(aD.xy,  legSwim) * aB.w; }
-      else if (seg == 4) { p0 = vec2(0.0, 0.21);  p1 = p0 + rot2(aD.zw, -legSwim) * aB.w; }
-      else               { p0 = vec2(0.0, -0.32); p1 = p0; }
-
-      mat2 R = mat2(cR, sR, -sR, cR);
-      vec2 W0 = center + R * (p0 * h);
-      vec2 W1 = center + R * (p1 * h);
-
-      vec2 pos;
-      if (seg == 5) {
-        float headR = 0.11 * h;
-        vHalfLen = headR;
-        float ext = headR + halfW;
-        vLocal = vec2(aTpl.z, aTpl.y * 2.0 - 1.0) * ext;
-        pos = W0 + vLocal;
-        if (h < float(${HEAD_PX})) pos = W0;
-      } else {
-        vec2 d = W1 - W0;
-        float len = max(length(d), 1e-4);
-        vec2 t = d / len;
-        vec2 nrm = vec2(-t.y, t.x);
-        vHalfLen = len * 0.5;
-        float along = mix(-(vHalfLen + halfW), vHalfLen + halfW, aTpl.y);
-        vLocal = vec2(along, aTpl.z * halfW);
-        pos = (W0 + W1) * 0.5 + t * along + nrm * (aTpl.z * halfW);
-      }
-      gl_Position = vec4(pos.x / uRes.x * 2.0 - 1.0, 1.0 - pos.y / uRes.y * 2.0, 0.0, 1.0);
-    }`;
-
-    const FS = `#version 300 es
-    precision highp float;
-    uniform vec3 uInk;
-    in vec2 vLocal;
-    in float vHalfLen;
-    in float vHalfW;
-    in float vHead;
-    in float vFade;
-    out vec4 frag;
-    void main() {
-      float d;
-      if (vHead > 0.5) {
-        d = abs(length(vLocal) - vHalfLen);
-      } else {
-        vec2 q = vec2(max(abs(vLocal.x) - vHalfLen, 0.0), vLocal.y);
-        d = length(q);
-      }
-      float a = (1.0 - smoothstep(vHalfW - 0.75, vHalfW + 0.75, d)) * vFade;
-      if (a <= 0.001) discard;
-      frag = vec4(uInk * a, a);
-    }`;
-
-    // Both throw rather than return null: startGL's caller catches and falls
-    // back to Canvas2D, so a dead pipeline degrades instead of half-running.
-    function compile(type: number, src: string): WebGLShader {
-      const s = gl.createShader(type);
-      if (!s) {
-        throw new Error('page-fx: gl.createShader returned null');
-      }
-      gl.shaderSource(s, src);
-      gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
-        throw new Error(gl.getShaderInfoLog(s) ?? 'shader compile failed');
-      }
-      return s;
-    }
-    function link(vs: string, fs: string, tf?: string[]): WebGLProgram {
-      const p = gl.createProgram();
-      if (!p) {
-        throw new Error('page-fx: gl.createProgram returned null');
-      }
-      gl.attachShader(p, compile(gl.VERTEX_SHADER, vs));
-      gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
-      if (tf) {
-        gl.transformFeedbackVaryings(p, tf, gl.SEPARATE_ATTRIBS);
-      }
-      gl.linkProgram(p);
-      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
-        throw new Error(gl.getProgramInfoLog(p) ?? 'program link failed');
-      }
-      return p;
-    }
-    const simProg = link(SIM_VS, SIM_FS, ['v_position', 'v_velocity']);
-    const prog = link(VS, FS);
-
-    // template: 6 segments × two triangles
-    const tpl: number[] = [];
-    for (let seg = 0; seg < 6; seg++) {
-      const c = [
-        [0, -1],
-        [0, 1],
-        [1, -1],
-        [1, 1],
-      ];
-      for (const i of [0, 1, 2, 2, 1, 3]) {
-        tpl.push(seg, c[i][0], c[i][1]);
-      }
-    }
-    const tplBuf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, tplBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(tpl), gl.STATIC_DRAW);
-
-    function styleBuffer(
-      list: Pose[],
-      pack: (b: Pose, f: Float32Array, o: number) => void,
-    ) {
-      const f = new Float32Array(list.length * 16);
-      let o = 0;
-      for (const b of list) {
-        pack(b, f, o);
-        o += 4;
-        f[o++] = b.cJ;
-        f[o++] = b.sJ;
-        f[o++] = b.arm;
-        f[o++] = b.leg;
-        f[o++] = b.aLx;
-        f[o++] = b.aLy;
-        f[o++] = b.aRx;
-        f[o++] = b.aRy;
-        f[o++] = b.lLx;
-        f[o++] = b.lLy;
-        f[o++] = b.lRx;
-        f[o++] = b.lRy;
-      }
-      const buf = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-      gl.bufferData(gl.ARRAY_BUFFER, f, gl.STATIC_DRAW);
-      return { buf, count: list.length };
-    }
-    // field style: jitter-oriented (cJ/sJ); core style: rail-oriented (cR/sR)
-    const flowStyle = styleBuffer(field, (b, f, o) => {
-      f[o + 3] = b.size;
-    });
-
-    // particle state (ping-pong)
-    const posBufs = [gl.createBuffer(), gl.createBuffer()];
-    const velBufs = [gl.createBuffer(), gl.createBuffer()];
-    let active = 0;
-
-    function seedParticles() {
-      const P = new Float32Array(N_F * 2);
-      const V = new Float32Array(N_F * 2);
-      const cx = cw / 2,
-        cy = ch / 2;
-      // scatter until the crowd is released — a pre-release resize reseeds
-      // scattered (the intro survives), a later one reseeds steady
-      const scatter = glDive && !releaseAt;
-      for (let i = 0; i < N_F; i++) {
-        const b = field[i];
-        // seed from near the pinhole outward. The old mapping started
-        // at R_E, which left a literal hole in the middle that took seconds of
-        // drift to fill — the crowd began further UP the funnel than it ends.
-        // With the rankine core there is no drain, so wherever bodies are
-        // seeded is where they stay: the distribution IS the artwork.
-        // frac^1.9 crowds the middle, and the log-spiral angle below still
-        // lays them on the arms.
-        const R_IN = 0.002; // right to the pinhole — 0.012 left a bright eye
-        const r0 = R_IN + (R_START - R_IN) * b.frac ** 1.9;
-        let rn = r0 * (1 + b.drift);
-        if (scatter) {
-          // dive arrival: the steady field, displaced outward by a constant
-          // offset and hidden until the solo diver lands. Released, everyone
-          // travels the same distance home under u_gather — the wave pours in
-          // from all sides and collapses INTO the steady distribution.
-          rn = Math.min(0.74, rn + 0.22 + ((b.frac * 7.13) % 1) * 0.1);
-        }
-        // lane-seeded, so dress() has set off — see pathBody for the same note
-        const ang = Math.log(R_START / r0) / K + (b.off ?? 0);
-        const px = cx + Math.cos(ang) * rn * Scss;
-        const py = cy + Math.sin(ang) * rn * Scss;
-        P[i * 2] = px;
-        P[i * 2 + 1] = py;
-        const rel = [px - cx, py - cy];
-        const r = Math.max(Math.hypot(rel[0], rel[1]), 1e-3);
-        const tang = [-rel[1] / r, rel[0] / r];
-        const rad = [rel[0] / r, rel[1] / r];
-        // Seed to the SAME rankine profile the shader runs, tapering both the
-        // pitch and the speed inside the core. Seeding centre bodies at
-        // speedN's floor (0.5*V_E) launched them outward on frame one, which
-        // is what kept re-opening the hole in the middle.
-        const rnLocal = r / Scss;
-        const coreMix = Math.min(
-          1,
-          Math.max(0, (rnLocal - R_E) / (R_E * 2.4 - R_E)),
-        );
-        const dx = tang[0] - rad[0] * (K * coreMix),
-          dy = tang[1] - rad[1] * (K * coreMix);
-        const dl = Math.hypot(dx, dy);
-        const vLocal =
-          coreMix * speedN(rnLocal) + (1 - coreMix) * (V_E / R_E) * rnLocal;
-        const v = (vLocal * Scss) / 60;
-        V[i * 2] = (dx / dl) * v;
-        V[i * 2 + 1] = (dy / dl) * v;
-      }
-      for (let i = 0; i < 2; i++) {
-        gl.bindBuffer(gl.ARRAY_BUFFER, posBufs[i]);
-        gl.bufferData(gl.ARRAY_BUFFER, P, gl.DYNAMIC_COPY);
-        gl.bindBuffer(gl.ARRAY_BUFFER, velBufs[i]);
-        gl.bufferData(gl.ARRAY_BUFFER, V, gl.DYNAMIC_COPY);
-      }
-    }
-
-    // VAOs — sim reads pos/vel (locations queried: that shader has no layouts);
-    // render adds template + style + instanced state
-    const sPosLoc = gl.getAttribLocation(simProg, 'a_position');
-    const sVelLoc = gl.getAttribLocation(simProg, 'a_velocity');
-    const simVaos = [gl.createVertexArray(), gl.createVertexArray()];
-    for (let i = 0; i < 2; i++) {
-      gl.bindVertexArray(simVaos[i]);
-      gl.bindBuffer(gl.ARRAY_BUFFER, posBufs[i]);
-      gl.enableVertexAttribArray(sPosLoc);
-      gl.vertexAttribPointer(sPosLoc, 2, gl.FLOAT, false, 0, 0);
-      gl.bindBuffer(gl.ARRAY_BUFFER, velBufs[i]);
-      gl.enableVertexAttribArray(sVelLoc);
-      gl.vertexAttribPointer(sVelLoc, 2, gl.FLOAT, false, 0, 0);
-    }
-    function bindCommon(styleBuf: WebGLBuffer | null) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, tplBuf);
-      gl.enableVertexAttribArray(0);
-      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 12, 0);
-      gl.bindBuffer(gl.ARRAY_BUFFER, styleBuf);
-      for (let loc = 1; loc <= 4; loc++) {
-        gl.enableVertexAttribArray(loc);
-        gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, 64, (loc - 1) * 16);
-        gl.vertexAttribDivisor(loc, 1);
-      }
-    }
-    const renderVaos = [gl.createVertexArray(), gl.createVertexArray()];
-    for (let i = 0; i < 2; i++) {
-      gl.bindVertexArray(renderVaos[i]);
-      bindCommon(flowStyle.buf);
-      gl.bindBuffer(gl.ARRAY_BUFFER, posBufs[i]);
-      gl.enableVertexAttribArray(5);
-      gl.vertexAttribPointer(5, 2, gl.FLOAT, false, 0, 0);
-      gl.vertexAttribDivisor(5, 1);
-      gl.bindBuffer(gl.ARRAY_BUFFER, velBufs[i]);
-      gl.enableVertexAttribArray(6);
-      gl.vertexAttribPointer(6, 2, gl.FLOAT, false, 0, 0);
-      gl.vertexAttribDivisor(6, 1);
-    }
-
-    // uniforms
-    const sU: Record<string, WebGLUniformLocation | null> = {};
-    for (const n of [
-      'u_res',
-      'u_dt',
-      'u_center',
-      'u_Scss',
-      'u_VE',
-      'u_C2',
-      'u_RE',
-      'u_time',
-      'u_gather',
-    ]) {
-      sU[n] = gl.getUniformLocation(simProg, n);
-    }
-    const rU: Record<string, WebGLUniformLocation | null> = {};
-    for (const n of [
-      'uRes',
-      'uS',
-      'uDpr',
-      'uSpin',
-      'uFieldA',
-      'uRCORE',
-      'uRE',
-      'uInk',
-      'uSwimT',
-      'uSwim',
-    ]) {
-      rU[n] = gl.getUniformLocation(prog, n);
-    }
-    // reduced motion → no limb swim (the amplitude uniform zeroes it out
-    // in the shader; the vortex flow is the site's identity and stays)
-    const swimOn = matchMedia('(prefers-reduced-motion: reduce)').matches
-      ? 0
-      : 1;
-
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    gl.clearColor(0, 0, 0, 0);
-
-    let spin = 0;
-    // dive-arrival reveal ramps: 0 until the moment lands, then fade in
-    const fadeIn = (at: number, ms: number) =>
-      at ? Math.min((performance.now() - at) / ms, 1) : glDive ? 0 : 1;
-    function step(dt: number) {
-      gl.useProgram(simProg);
-      gl.uniform2f(sU.u_res, cw, ch);
-      gl.uniform1f(sU.u_dt, dt);
-      gl.uniform2f(sU.u_center, cw / 2, ch / 2);
-      gl.uniform1f(sU.u_Scss, Scss);
-      gl.uniform1f(sU.u_VE, V_E);
-      gl.uniform1f(sU.u_C2, C2);
-      gl.uniform1f(sU.u_RE, R_E);
-      gl.uniform1f(sU.u_time, performance.now() * 0.001);
-      gl.uniform1f(sU.u_gather, gather);
-      const out = 1 - active;
-      gl.bindVertexArray(simVaos[active]);
-      // Clear ARRAY_BUFFER before the feedback draw. Writing to a buffer that
-      // is simultaneously bound to a non-feedback target is undefined, and both
-      // seedParticles and the vao setup leave a pos/vel buffer bound there when
-      // they finish — the very buffers this is about to write. Unbinding here
-      // rather than after each of them means no future caller can reopen it.
-      gl.bindBuffer(gl.ARRAY_BUFFER, null);
-      gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, posBufs[out]);
-      gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 1, velBufs[out]);
-      gl.enable(gl.RASTERIZER_DISCARD);
-      gl.beginTransformFeedback(gl.POINTS);
-      gl.drawArrays(gl.POINTS, 0, N_F);
-      gl.endTransformFeedback();
-      gl.disable(gl.RASTERIZER_DISCARD);
-      gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null);
-      gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 1, null);
-      active = out;
-    }
-
-    function draw() {
-      gl.useProgram(prog);
-      gl.viewport(0, 0, W, H);
-      gl.uniform2f(rU.uRes, W, H);
-      gl.uniform1f(rU.uS, S);
-      gl.uniform1f(rU.uDpr, dpr);
-      gl.uniform1f(rU.uSpin, spin);
-      gl.uniform1f(rU.uFieldA, fadeIn(releaseAt, 150));
-      gl.uniform1f(rU.uRCORE, R_CORE);
-      gl.uniform1f(rU.uRE, R_E);
-      gl.uniform3fv(rU.uInk, INK);
-      gl.uniform1f(rU.uSwimT, performance.now() * 0.001);
-      gl.uniform1f(rU.uSwim, swimOn);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-      gl.bindVertexArray(renderVaos[active]);
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, N_F);
-      gl.bindVertexArray(null);
-    }
-
-    let seededW = 0;
-    function fit() {
-      measure();
-      const wm = document.querySelector('.wordmark');
-      if (!wm) {
-        return;
-      }
-      const fontPx = parseFloat(getComputedStyle(wm).fontSize);
-      tune(fontPx * dpr, S);
-      // reseed only on real width changes (rotation, window resize) — iOS scroll
-      // collapses browser chrome and fires height-only resizes; resetting the
-      // crowd for those reads as a glitch. The current re-centers bodies itself.
-      if (cw !== seededW) {
-        seedParticles();
-        seededW = cw;
-      }
-    }
-
-    const boot = () => {
-      fit();
-      draw();
-      runDiveIntro(glDive);
-      if (!still && !soft) {
-        let last = performance.now();
-        const loop = (now: number) => {
-          if (!seaVisible) {
-            last = now;
-            requestAnimationFrame(loop);
-            return;
-          }
-          const dt = Math.min((now - last) / 16.67, 3); // 60fps-frame units
-          last = now;
-          step(dt);
-          spin += (W_CORE * dt) / 60;
-          if (gatherArmed && releaseAt) {
-            gather = 1.4; // the vacuum — released with the crowd
-            gatherArmed = false;
-          }
-          if (gather) {
-            // crash, then ease: strong suction carries the displaced field
-            // its constant offset home (~1.9s), then hands off to the
-            // steady current — the intro ends exactly where a plain load
-            // lives, because the wave IS the steady field displaced
-            gather = Math.max(
-              0,
-              gather - ((gather > 0.5 ? 2.2 : 0.35) * dt) / 60,
-            );
-          }
-          draw();
-          requestAnimationFrame(loop);
-        };
-        requestAnimationFrame(loop);
-      }
-      let rT: ReturnType<typeof setTimeout>;
-      const onRs = () => {
-        const vv = window.visualViewport;
-        if (vv && vv.scale !== 1) {
-          return;
-        } // pinch zoom isn't a resize
-        const de = document.documentElement;
-        if (de.clientWidth === cw && de.clientHeight === ch) {
-          return;
-        } // nothing actually changed
-        clearTimeout(rT);
-        rT = setTimeout(() => {
-          fit();
-          draw();
-        }, 150);
-      };
-      addEventListener('resize', onRs);
-      const vvr = window.visualViewport;
-      if (vvr) {
-        vvr.addEventListener('resize', onRs);
-      } // in-app browser chrome shifts
-    };
-    // wait for the wordmark font so first paint and sizing agree
-    if (document.fonts && document.fonts.load) {
-      // Must name the face the wordmark actually uses. This asked for
-      // Comfortaa 700 long after the site stopped shipping Comfortaa, so it
-      // matched nothing and resolved instantly — boot ran against fallback
-      // metrics. font-display:block hides that visually, but the dive
-      // choreography measures the laid-out "d" to aim the diver at its bowl,
-      // and a fallback box aims him somewhere else.
-      document.fonts.load("400 100px 'Pyre Display'").then(boot, boot);
-    } else {
-      boot();
-    }
-  }
-
-  // ════════════════════════════════════════════════════════════════════════
   // Canvas2D fallback: bake the crowd once, rotate the image — a spinning
   // log-spiral reads as suction. No carving here, so "pyre" paints white.
   // ════════════════════════════════════════════════════════════════════════
-  function startCanvas2D(
-    ctxIn: CanvasRenderingContext2D | null,
-    softStatic: boolean,
-  ) {
+  function startCanvas2D(ctxIn: CanvasRenderingContext2D | null) {
     if (!ctxIn) {
       return; // no gl and no 2d — the page still reads, it just sits still
     }
@@ -1663,23 +888,8 @@ export function initPageFx(): void {
       baked.height = L;
       return baked.getContext('2d');
     };
-    function bake() {
-      const c = newBaked();
-      if (!c) {
-        return;
-      }
-      const paths = freshPaths();
-      for (const b of bodies) {
-        pathBody(paths, b);
-      }
-      for (const b of pile) {
-        pathPile(paths, b);
-      }
-      strokePaths(c, paths);
-    }
     let bakeRun = 0;
-    // soft-gl machines get the same frame built in sub-frame slices so no
-    // single task crosses the long-task line (that was 800ms of tbt)
+    // Build the fallback incrementally so older devices can still handle input.
     function bakeChunked(onSlice: () => void) {
       const c = newBaked();
       if (!c) {
@@ -1754,11 +964,7 @@ export function initPageFx(): void {
       if (gctx) {
         paintGround(gctx);
       }
-      if (softStatic) {
-        bakeChunked(() => frame(ctx));
-      } else {
-        bake();
-      }
+      bakeChunked(() => frame(ctx));
     }
 
     let theta = 0;
@@ -1782,7 +988,7 @@ export function initPageFx(): void {
         fit();
         frame(ctx);
       });
-      if (!still && !softStatic) {
+      if (!still) {
         let last = performance.now();
         const loop = (now: number) => {
           if (!seaVisible) {
@@ -1799,27 +1005,20 @@ export function initPageFx(): void {
         requestAnimationFrame(loop);
       }
     };
-    if (softStatic) {
-      let lane = 0;
-      const buildStep = () => {
-        const t0 = performance.now();
-        while (lane < LANES && performance.now() - t0 < 8) {
-          buildLane(lane);
-          lane += 1;
-        }
-        if (lane < LANES) {
-          requestAnimationFrame(buildStep);
-        } else {
-          boot();
-        }
-      };
-      requestAnimationFrame(buildStep);
-    } else {
-      for (let lane = 0; lane < LANES; lane += 1) {
+    let lane = 0;
+    const buildStep = () => {
+      const t0 = performance.now();
+      while (lane < LANES && performance.now() - t0 < 8) {
         buildLane(lane);
+        lane += 1;
       }
-      boot();
-    }
+      if (lane < LANES) {
+        requestAnimationFrame(buildStep);
+      } else {
+        boot();
+      }
+    };
+    requestAnimationFrame(buildStep);
   }
 
   const joinForm = document.getElementById('join-form');
@@ -1878,17 +1077,7 @@ export function initPageFx(): void {
   // and glowing flecks rise out of it. Phones get the same scene, scaled
   // (SCENE_W).
 
-  // screen-two modules land in their own tasks — keeps hydration's
-  // main-thread work under the long-task threshold (lighthouse tbt)
-  setTimeout(() => {
-    mountFire(
-      must<HTMLCanvasElement>('#fire'),
-      document.getElementById('join'),
-    );
-  }, 0);
-
-  // ── the risers: white divers (and flecks, on desktop) floating up
-  setTimeout(function rain() {
+  function rain() {
     const c = must<HTMLCanvasElement>('#rain');
     const joinEl = document.getElementById('join');
     const ctx2 = c.getContext('2d');
@@ -2448,22 +1637,139 @@ export function initPageFx(): void {
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
-  }, 0);
+  }
 
-  const gl = headlessAudit
-    ? null
-    : canvas.getContext('webgl2', {
-        alpha: true,
-        antialias: false,
-        premultipliedAlpha: true,
-      });
-  if (gl) {
+  // The join form is live immediately. Allocate its two canvases only as
+  // the second scene enters view, including direct links to #join.
+  const join = document.getElementById('join');
+  function lightFire() {
+    setTimeout(rain, 0);
+    mountFire(must<HTMLCanvasElement>('#fire'), join);
+  }
+  if (join && 'IntersectionObserver' in window) {
+    const nearby = new IntersectionObserver(
+      (entries) => {
+        if (
+          entries.some(
+            (entry) => entry.isIntersecting && entry.intersectionRatio >= 0.01,
+          )
+        ) {
+          nearby.disconnect();
+          lightFire();
+        }
+      },
+      { threshold: 0.01 },
+    );
+    nearby.observe(join);
+  } else if (join) {
+    setTimeout(lightFire, 0);
+  }
+
+  function readView(): SeaView {
+    cw = document.documentElement.clientWidth;
+    ch = document.documentElement.clientHeight;
+    canvas.style.width = `${cw}px`;
+    canvas.style.height = `${ch}px`;
+    const wordmark = must<HTMLElement>('.wordmark');
+    return {
+      cw,
+      ch,
+      dpr,
+      fontPx: parseFloat(getComputedStyle(wordmark).fontSize),
+    };
+  }
+
+  function ready(controls: SeaControls) {
+    sea = controls;
+    sea.visible(seaVisible);
+    runDiveIntro(sea.glDive);
+    let timer: ReturnType<typeof setTimeout>;
+    const resize = () => {
+      const vv = window.visualViewport;
+      if (vv && vv.scale !== 1) {
+        return;
+      }
+      const de = document.documentElement;
+      if (de.clientWidth === cw && de.clientHeight === ch) {
+        return;
+      }
+      clearTimeout(timer);
+      timer = setTimeout(() => controls.resize(readView()), 150);
+    };
+    addEventListener('resize', resize);
+    window.visualViewport?.addEventListener('resize', resize);
+    resize();
+  }
+
+  function freshCanvas() {
+    // Once a context is created or transferred it cannot change renderers.
+    const next = canvas.cloneNode(false) as HTMLCanvasElement;
+    canvas.replaceWith(next);
+    canvas = next;
+  }
+
+  function onPage() {
     try {
-      startGL(gl);
+      const gl = canvas.getContext('webgl2', { ...contextOptions });
+      if (gl) {
+        ready(startSea(gl, readView(), still, doDive));
+        return;
+      }
     } catch {
-      startCanvas2D(canvas.getContext('2d'), true);
+      freshCanvas();
     }
+    startCanvas2D(canvas.getContext('2d'));
+  }
+
+  function bootSea() {
+    if (!canvas.transferControlToOffscreen || typeof Worker === 'undefined') {
+      onPage();
+      return;
+    }
+    let worker: Worker | undefined;
+    function fallback() {
+      worker?.terminate();
+      freshCanvas();
+      onPage();
+    }
+    try {
+      const thread = new Worker(new URL('./sea.worker.ts', import.meta.url), {
+        type: 'module',
+      });
+      worker = thread;
+      thread.onerror = fallback;
+      const send = (message: SeaMessage) => thread.postMessage(message);
+      thread.onmessage = ({ data }: MessageEvent<boolean | null>) => {
+        thread.onerror = null;
+        if (data === null) {
+          fallback();
+          return;
+        }
+        ready({
+          glDive: data,
+          resize: (view) => send({ type: 'resize', view }),
+          visible: (on) => send({ type: 'visible', on }),
+          release: () => send({ type: 'release' }),
+        });
+      };
+      const surface = canvas.transferControlToOffscreen();
+      const msg: SeaMessage = {
+        type: 'start',
+        canvas: surface,
+        view: readView(),
+        still,
+        doDive,
+      };
+      thread.postMessage(msg, [surface]);
+    } catch {
+      fallback();
+    }
+  }
+
+  // The arrival choreography measures the actual wordmark's letter boxes.
+  if (document.fonts?.load) {
+    document.fonts.load("400 100px 'Pyre Display'").then(bootSea, bootSea);
   } else {
-    startCanvas2D(canvas.getContext('2d'), headlessAudit);
+    bootSea();
   }
 }
