@@ -44,8 +44,7 @@
 <ul class="sitters">
   {#each placed as s (s.name)}
     <li
-      class="{s.side} {open === s.name ? 'open' : ''}"
-      class:flip={s.flip}
+      class={[s.side, { open: open === s.name, flip: s.flip }]}
       style="--x:{FLAME_X};--dx:{s.dx};--y:{s.y};--h:{s.h}"
     >
       <button
@@ -76,9 +75,9 @@
             {s.in.length === 1 ? 'dive' : 'dives'}:
             {#each s.in as d, i (d.slug)}
               {#if i}·{/if}
-              <a href={resolve('/episodes/[slug]', { slug: d.slug })}
-                >{d.number}. {d.title}</a
-              >
+              <a href={resolve('/episodes/[slug]', { slug: d.slug })}>
+                {d.number}. {d.title}
+              </a>
             {/each}
           </p>
         {/if}

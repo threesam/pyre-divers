@@ -16,9 +16,9 @@
        wordmark, on its axis (see .hero-line in app.css) -->
   <p class="hero-line above">two builders</p>
   <h1 class="wordmark">
-    <span class="line"
-      ><span class="w">pyre</span> <span class="k">divers</span></span
-    >
+    <span class="line">
+      <span class="w">pyre</span> <span class="k">divers</span>
+    </span>
   </h1>
   <p class="hero-line below">live and unedited.</p>
   <!-- The only deliberate action on screen one, and until now the only one
@@ -43,9 +43,10 @@
       stroke-linecap="round"
       stroke-linejoin="round"
       aria-hidden="true"
-      ><path d="M5 4 L17 13 L29 4" /><path d="M5 15 L17 24 L29 15" /><path
-        d="M5 26 L17 35 L29 26"
-      /></svg
     >
+      <path d="M5 4 L17 13 L29 4" /><path d="M5 15 L17 24 L29 15" /><path
+        d="M5 26 L17 35 L29 26"
+      />
+    </svg>
   </a>
 </section>
