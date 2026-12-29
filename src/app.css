@@ -276,7 +276,7 @@ section {
     --b: 0.62;
     padding-top: calc(1rem + 6svh);
     /* 20px sides, the episode page's gutter; 16 put the slabs at the glass */
-    padding-inline: 1.25rem;
+    padding-inline: min(1.25rem, 6vw);
     /* the scene is short here; a full flame swallows it */
     --flame: 0.6;
     /* pulls the logs in from the edge to the text's own margin (page-fx
@@ -288,23 +288,26 @@ section {
   .socials {
     grid-row: 2;
   }
+  .card form {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
-/* portrait phones: shorter than a screen. The scene's unit comes from the
-   width here, so the flame is small, and a full screen of it was mostly
-   empty sky. The mouth (--b) is a share of THIS height, and page-fx sizes
-   the canvas off it, so they move together. Landscape keeps the full
-   screen: there the unit is the height, and a shorter scene clips it. */
+/* Keep the last scene a full screen when Safari hides its toolbar.
+   A stable large viewport keeps both canvases aligned with the heads
+   while scrolling. The section can grow for larger signup text. */
 @media (max-width: 768px) and (orientation: portrait) {
   #join {
-    height: 72vh;
-    height: 72svh;
+    height: auto;
+    min-height: 100vh;
+    /* At enlarged text sizes reserve room for both the camp and form. */
+    min-height: max(100lvh, 36rem);
+    grid-template-columns: minmax(0, 1fr);
+    margin-bottom: 0;
     --b: 0.45;
     /* the sky over the fire is the risers'; the platform row sits down by
        the logs, just over the signup, where nothing drifts across it */
     grid-template-rows: 1fr auto auto;
-    /* the sitters' tags open upward and list every dive, so they outgrow
-       this shorter scene: let them rise over the dives above, still
-       clipped sideways so nothing scrolls the page horizontally */
+    /* Let the sitters' episode lists open above the scene. */
     overflow: clip visible;
   }
 }
@@ -348,27 +351,23 @@ section {
   box-sizing: border-box;
   display: grid;
   gap: 0.8rem;
+  grid-template-columns: minmax(0, 1fr);
   /* so the heading can size off the CARD instead of the viewport — see .fire */
   container-type: inline-size;
 }
 .fire {
   margin: 0;
-  /* One line, sized to fill the card. The fire-ink gradient is painted across
-     the whole element and clipped to the glyphs, so a wrapped second line gets
-     a different slice of it and the two lines disagree on colour — hence
-     one line, and hence a size that actually fits. Not `nowrap`, though: user
-     text spacing (WCAG 1.4.12) widens it past the card, and nowrap clipped it
-     at the screen edge. Now it wraps instead, and .fire-ink's clone gives the
-     second line its own full gradient.
-     Solved rather than guessed: 100cqw is the card (not the viewport, which is
-     what the old 8.6vw tracked — the card stops at 22rem, so past ~400px the
-     line just ran short), over the width of the string in ems. 11.05 is
-     measured off the live DOM including letter-spacing; the real ratio drifts
-     10.75->11.01 with size as hinting rounds, so taking the top of that range
-     fills ~99% and can never overflow.
-     COUPLED TO THE COPY: re-measure if this heading's text changes. */
+  /* The phrase measures about 11em in Pyre Display. Keep the period on
+     this line even when the browser has a larger default font size. */
+  --line-width: 11.1;
   width: 100%;
-  font-size: clamp(0.85rem, calc(100cqw / 11.05), 4rem);
+  min-width: 0;
+  white-space: nowrap;
+  font-size: clamp(
+    16px,
+    100cqw / max(var(--line-width), var(--measured-width, 0)),
+    4rem
+  );
   /* 400 like everything else — see the weight note up top. This one is a class
      on an h2, so it would out-specify the element rule and faux-bold. */
   font-weight: 400;
@@ -378,9 +377,7 @@ section {
   /* the red end is a touch lighter than the brand #b91c1c: glyphs past 90%
      sit on it flat, and #b91c1c is 2.92:1 on the scene (large text needs 3) */
   background: linear-gradient(100deg, #f5b942 10%, #e25822 50%, #c31e1e 90%);
-  /* if it ever wraps, each line gets the whole run, not a slice of it */
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
+  display: inline-block;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -541,7 +538,7 @@ button.join[aria-disabled='true'] {
   /* the same solve as .fire, aimed at ~90% of the card instead of 99%: on a
      phone the full-width line read as edge to edge */
   .fire {
-    font-size: clamp(0.85rem, calc(100cqw / 12.3), 4rem);
+    --line-width: 12.3;
   }
   /* below the stones, the row spreads to the card's edges. No `order`
      here — the row is just SOCIALS' own order (see SocialStones.svelte),
@@ -760,8 +757,8 @@ html.dive-go #veil::before {
   border-radius: 50%;
 }
 .socials svg {
-  width: 2rem;
-  height: 2rem;
+  width: min(2rem, 44px);
+  height: min(2rem, 44px);
   fill: none;
   stroke: currentColor;
   stroke-width: 2.4;

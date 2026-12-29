@@ -231,6 +231,18 @@ export function setRockLit(i: number | null): void {
 
 const noop = (): void => undefined;
 
+// Enlarging text can grow the scene without resizing the window. Both
+// canvases need the actual section dimensions to keep the sitters aligned.
+function watchScene(host: HTMLElement, resize: () => void) {
+  if (typeof ResizeObserver === 'undefined') {
+    addEventListener('resize', resize);
+    return () => removeEventListener('resize', resize);
+  }
+  const observer = new ResizeObserver(resize);
+  observer.observe(host, { box: 'border-box' });
+  return () => observer.disconnect();
+}
+
 /**
  * The pyre's flame, burning on `c` and sized to `host`, laid out by host's
  * own `--b` (the mouth) and `--flame` (its size), so each page places it in
@@ -374,7 +386,7 @@ export function mountFire(
     g.drawArrays(g.TRIANGLES, 0, 3);
   };
   // sized to the SECTION, not the document: the section is its own box
-  // (100svh on the home page, taller than the screen on a short one), and
+  // (at least a viewport on portrait phones), and
   // the mouth has to sit where the section's --b says, on the stones
   const sizeFire = () => {
     fw = Math.max(1, Math.round(host.clientWidth * dpr * 0.6)); // half-ish res — flames are soft
@@ -391,14 +403,14 @@ export function mountFire(
   // pages that unmount (404, unsubscribe) hand the context back: browsers
   // cap live webgl contexts, and each visit would otherwise leak one
   let raf = 0;
+  const stopSizing = watchScene(host, sizeFire);
   const stop = () => {
     cancelAnimationFrame(raf);
-    removeEventListener('resize', sizeFire);
+    stopSizing();
     io?.disconnect();
     g.getExtension('WEBGL_lose_context')?.loseContext();
   };
   sizeFire(); // and, when still, the one frame
-  addEventListener('resize', sizeFire);
   if (still || soft) {
     return stop;
   }
@@ -1021,6 +1033,28 @@ export function initPageFx(): void {
     requestAnimationFrame(buildStep);
   }
 
+  // Custom letter and word spacing can make the single-line heading wider
+  // than the brand font estimate. Keep the user's spacing and size to fit.
+  const ink = document.querySelector<HTMLElement>('.fire-ink');
+  const heading = ink?.parentElement;
+  if (ink && heading && typeof ResizeObserver !== 'undefined') {
+    let measured = 0;
+    new ResizeObserver(([entry]) => {
+      if (!entry || !entry.contentRect.width) {
+        return;
+      }
+      const em =
+        entry.contentRect.width / parseFloat(getComputedStyle(ink).fontSize);
+      // Ignore small changes from glyph rounding after the font resizes.
+      if (Math.abs(em - measured) > 0.2) {
+        measured = em;
+        requestAnimationFrame(() => {
+          heading.style.setProperty('--measured-width', String(em + 0.1));
+        });
+      }
+    }).observe(ink);
+  }
+
   const joinForm = document.getElementById('join-form');
   if (joinForm) {
     const tracker = signupTracker('home');
@@ -1256,7 +1290,6 @@ export function initPageFx(): void {
       c.style.height = `${joinEl.clientHeight}px`;
     };
     sizeRain();
-    addEventListener('resize', sizeRain);
     let rockGlow = 1;
     let rockBlur = 0;
     // the ember run the stones are outlined in, rebuilt per frame with the
@@ -1569,6 +1602,14 @@ export function initPageFx(): void {
         drawSitter(l);
       }
     };
+    watchScene(joinEl, () => {
+      sizeRain();
+      // Resizing clears both canvases. Reduced motion has no animation
+      // loop to repaint the logs and people.
+      if (still) {
+        drawRain(8);
+      }
+    });
     if (still) {
       drawRain(8);
       return;
