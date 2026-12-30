@@ -320,6 +320,7 @@
     <!-- preload none: the file is ~40MB, and most visitors come to read -->
     <audio
       id="listen"
+      aria-label="listen to {episode.title}"
       class={['listen', { docked: started || cueAt >= 0 }]}
       src={episode.audioUrl}
       controls
