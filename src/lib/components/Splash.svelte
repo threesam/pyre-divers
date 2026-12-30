@@ -1,5 +1,6 @@
 <script lang="ts">
   // Screen one: the whirlpool and the wordmark.
+  import MotionToggle from '#lib/components/MotionToggle.svelte';
   import { initPageFx } from '#lib/page-fx.ts';
 
   $effect(() => {
@@ -49,4 +50,5 @@
       />
     </svg>
   </a>
+  <MotionToggle />
 </section>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import MotionToggle from '#lib/components/MotionToggle.svelte';
   import Splash from '#lib/components/Splash.svelte';
   import SocialStones from '#lib/components/SocialStones.svelte';
   import Sitters from '#lib/components/Sitters.svelte';
@@ -253,6 +254,7 @@
     </div>
     <SocialStones />
     <Sitters dives={data.dives} />
+    <MotionToggle />
   </section>
 </main>
 
