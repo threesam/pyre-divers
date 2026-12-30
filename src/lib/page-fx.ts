@@ -26,6 +26,7 @@ import {
   startSea,
 } from './sea';
 import { rememberJoined, signupTracker, subscribeFlow } from './subscribe';
+import { motion } from '#lib/motion.svelte.ts';
 
 /** The loose heap at the spiral's mouth (2D fallback only). */
 type PileBody = Pose & { a: number; r: number };
@@ -396,7 +397,7 @@ export function mountFire(
     c.style.width = `${host.clientWidth}px`;
     c.style.height = `${host.clientHeight}px`;
     // resizing clears the canvas: the loop repaints it, a still frame won't
-    if (still || soft) {
+    if (still || soft || motion.paused) {
       drawFire(7);
     }
   };
@@ -416,7 +417,7 @@ export function mountFire(
   }
   drawFire(0); // warm the pipeline off-screen — first visible frame stays cheap
   const loop = (now: number) => {
-    if (fireVisible) {
+    if (fireVisible && !motion.paused) {
       drawFire(now * 0.001);
     }
     raf = requestAnimationFrame(loop);
@@ -496,11 +497,12 @@ export function initPageFx(): void {
     new IntersectionObserver(
       (es) => {
         seaVisible = es.some((en) => en.isIntersecting);
-        sea?.visible(seaVisible);
+        sea?.visible(seaVisible && !motion.paused);
       },
       { threshold: 0.02 },
     ).observe(splashEl);
   }
+  addEventListener('motion', () => sea?.visible(seaVisible && !motion.paused));
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let W = 0,
     H = 0,
@@ -1003,7 +1005,7 @@ export function initPageFx(): void {
       if (!still) {
         let last = performance.now();
         const loop = (now: number) => {
-          if (!seaVisible) {
+          if (!seaVisible || motion.paused) {
             last = now;
             requestAnimationFrame(loop);
             return;
@@ -1606,7 +1608,7 @@ export function initPageFx(): void {
       sizeRain();
       // Resizing clears both canvases. Reduced motion has no animation
       // loop to repaint the logs and people.
-      if (still) {
+      if (still || motion.paused) {
         drawRain(8);
       }
     });
@@ -1625,7 +1627,7 @@ export function initPageFx(): void {
     let fanSeq = rand() * 2 - 1;
     const GOLDEN = 2 * 0.618033988749895;
     const loop = (now: number) => {
-      if (!joinVisible) {
+      if (!joinVisible || motion.paused) {
         last = now;
         requestAnimationFrame(loop);
         return;
@@ -1722,7 +1724,7 @@ export function initPageFx(): void {
 
   function ready(controls: SeaControls) {
     sea = controls;
-    sea.visible(seaVisible);
+    sea.visible(seaVisible && !motion.paused);
     runDiveIntro(sea.glDive);
     let timer: ReturnType<typeof setTimeout>;
     const resize = () => {

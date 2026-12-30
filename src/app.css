@@ -239,10 +239,42 @@ section {
   opacity: 0;
   pointer-events: none;
 }
-.down.away path {
+.down.away path,
+.held .down path {
   animation-play-state: paused;
 }
+/* bottom left of each moving screen, level with the chevron. the halo is the
+   hero lines': the orange behind it runs light at the edges */
+.motion {
+  position: absolute;
+  left: max(1.25rem, env(safe-area-inset-left));
+  bottom: max(20px, env(safe-area-inset-bottom));
+  z-index: 3;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #ffffff;
+  font: inherit;
+  font-size: 0.95rem;
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+  text-shadow:
+    0 0 0.6em rgba(16, 18, 10, 0.75),
+    0 1px 2px rgba(16, 18, 10, 0.85);
+  cursor: pointer;
+}
+.motion:hover {
+  text-decoration: none;
+}
+.motion:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
 @media (prefers-reduced-motion: reduce) {
+  .motion {
+    display: none;
+  }
   .down path {
     animation: none;
     opacity: 0.9;
@@ -284,6 +316,11 @@ section {
     --seat: 0.93;
     grid-template-rows: auto auto 1fr;
     align-content: stretch;
+  }
+  /* the signup fills the bottom here: the switch goes up into the dark sky */
+  #join .motion {
+    top: max(20px, env(safe-area-inset-top));
+    bottom: auto;
   }
   .socials {
     grid-row: 2;
@@ -829,7 +866,8 @@ html.dive-go #veil::before {
    one static frame and returns — the rock never lights, so the icon must
    not go dark either. */
 @media (prefers-reduced-motion: no-preference) {
-  .socials a.lit {
+  /* held: the stone under it never lights, so the icon stays light too */
+  html:not(.held) .socials a.lit {
     color: #10120a;
   }
 }
