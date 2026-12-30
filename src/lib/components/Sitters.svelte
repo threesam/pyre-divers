@@ -33,19 +33,31 @@
 
   // the tap-to-toggle state (touch). hover and keyboard focus are pure css.
   let open = $state<string | null>(null);
+  // Escape puts away a card raised by hover or focus too, until the pointer
+  // or the focus next moves
+  let hushed = $state(false);
+
+  function hush() {
+    open = null;
+    // hiding a focused link would drop focus to the top of the page
+    const card = document.activeElement?.closest('.sitters .tag');
+    card?.parentElement?.querySelector<HTMLElement>('.head')?.focus();
+    hushed = true;
+  }
 </script>
 
 <svelte:window
   onkeydown={(e) => {
-    if (e.key === 'Escape') open = null;
+    if (e.key === 'Escape') hush();
   }}
 />
 
-<ul class="sitters">
+<ul class={['sitters', { hushed }]} onfocusout={() => (hushed = false)}>
   {#each placed as s (s.name)}
     <li
       class={[s.side, { open: open === s.name, flip: s.flip }]}
       style="--x:{FLAME_X};--dx:{s.dx};--y:{s.y};--h:{s.h}"
+      onpointerleave={() => (hushed = false)}
     >
       <button
         type="button"
@@ -55,7 +67,10 @@
         aria-controls="sitter-{s.name}"
         data-umami-event="sitter"
         data-umami-event-who={s.name}
-        onclick={() => (open = open === s.name ? null : s.name)}
+        onclick={() => {
+          open = open === s.name ? null : s.name;
+          hushed = false;
+        }}
       >
         <img src={s.head} alt="" width={s.w} height="240" />
       </button>

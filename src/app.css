@@ -992,6 +992,10 @@ html.dive-go #veil::before {
     visibility: visible;
   }
 }
+.sitters.hushed li .tag {
+  opacity: 0;
+  visibility: hidden;
+}
 .sitters .tag p {
   margin: 0;
 }
@@ -1005,4 +1009,10 @@ html.dive-go #veil::before {
 }
 .sitters .tag a {
   color: #f5b942;
+  /* 24px to hit, and lines far enough apart that they don't overlap */
+  padding-block: 0.2rem;
+}
+.sitters .links,
+.sitters .dives {
+  line-height: 1.5rem;
 }
